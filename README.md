@@ -1,0 +1,119 @@
+# memwhere
+
+**See what's really using your Mac's unified memory: local models, simulators, coding agents and apps.**
+
+Load a 30 GB model with llama.cpp, then look for it in Activity Monitor. It isn't there:
+
+| llama-server running a 29.7 GB GGUF | Memory |
+|---|---|
+| Activity Monitor, `top`, and tools built on them | **559 MB** |
+| Actually in RAM | **30.2 GB** |
+
+*Measured on macOS 27.2 with GLM-4.7-Flash Q8, 8K context, all layers on the GPU.*
+
+memwhere finds the missing memory and tells you which model it is.
+
+```
+128 GB unified memory   pressure normal   swap 1.8 GB
+
+██████████████████████▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▒▒████████████▓▓▓▓░░░░░░░░░░░░░░░░░░░░░░░░·········
+
+MODELS                                                     RAM  compressed  processes
+  glm-4.7-flash:q8_0                                   30.2 GB        0 MB          1
+    llama-server, pid 4242: 29.7 GB weights (Activity Monitor shows only 559 MB)
+
+SIMULATORS                                                 RAM  compressed  processes
+  iPhone 18 Pro                                         8.3 GB      7.3 GB        302
+    xcrun simctl shutdown 3F2504E0-4F89-41D3-9A0C-0305E82C3301
+
+CODING AGENTS                                              RAM  compressed  processes
+  Claude Code: my-website                               1.6 GB      1.2 GB         59
+```
+
+*Example output, shortened.*
+
+## Which of my models fit right now?
+
+```
+$ memwhere models
+Room for a 31.4 GB model right now   (GPU limit 108 GB)
+
+MODEL                                      on disk      needs  fits now?
+[1] GLM-4.5-Air-Q5_K_M                     77.8 GB   ~79.8 GB  no, short by 48.4 GB
+[1] glm-4.5-air:q5_k_m                     77.8 GB   ~79.8 GB  no, short by 48.4 GB
+glm-4.7-flash:q8_0                         29.7 GB   ~30.6 GB  yes
+```
+
+It finds GGUF and safetensors models from Ollama, LM Studio, Hugging Face, llama.cpp and anywhere else
+Spotlight can see. It also spots the same weights stored twice, even when one copy is split into parts or
+renamed by Ollama.
+
+## Install
+
+Needs macOS 13 or later and Xcode 15 or later (or its command line tools).
+
+```sh
+git clone https://github.com/w3h9uf/memwhere.git
+cd memwhere
+swift build -c release
+sudo mkdir -p /usr/local/bin
+sudo cp .build/release/memwhere /usr/local/bin/
+```
+
+## Use
+
+```
+memwhere                 models, simulators, coding agents and apps in RAM
+memwhere models          models on disk, and which ones fit right now
+
+--all                    show everything, including macOS processes
+--context <tokens>       context length for "needs" estimates (default 8192)
+--dir <folder>           also look for models here (repeatable)
+--json                   machine-readable output
+```
+
+memwhere only reads. It never stops a process or deletes a file, needs no root, and makes no network
+connections. `--json` output includes file paths and project folder names, so check it before sharing.
+
+## Why other tools miss it
+
+The "Memory" column is a process's *physical footprint*. It deliberately leaves out clean pages that come
+from a file, because macOS can usually drop them and read them again. llama.cpp maps its weights straight
+from the GGUF file and hands those same pages to the GPU, so tens of gigabytes count as "a cached file"
+that belongs to nobody.
+
+Engines that copy weights into their own memory, such as MLX, don't have this problem. memwhere labels
+those with the model's name and doesn't count anything twice.
+
+## How it works
+
+- **Mapped weights:** for each large process, memwhere asks the kernel which files are mapped and how many
+  of their pages are in RAM. Two servers sharing one file are counted once.
+- **Simulators:** each booted simulator is hundreds of small processes. They are added up per device.
+- **Coding agents:** Claude Code, Codex, Gemini CLI, OpenCode and Aider, with everything they started,
+  grouped by project folder.
+- **Apps:** helpers are added to the app macOS holds responsible for them.
+- **Compressed memory:** shared out in proportion to what each process has in the compressor.
+
+## What is estimated
+
+- **RAM per group.** macOS doesn't report how well each process compressed, so all get the average ratio.
+- **"needs".** Weights, plus attention cache at 16-bit precision, plus 512 MB. It is too high for
+  sliding-window and quantized caches. If a model doesn't describe its cache, 5% of its size is used.
+- **"fits now".** Assumes the whole model goes on the GPU and keeps 5% of RAM in reserve. Mixture-of-experts
+  models that stream from disk can run in less.
+- **Duplicates.** Compared by tensor names, types, shapes and sampled data, not every byte. Check before you
+  delete. Copies made in Finder may already share storage.
+- **Kernel, shared libraries and file cache.** What is left after everything else, not a measurement.
+
+"GB" means 1024³ bytes, as in Activity Monitor. Finder shows slightly larger numbers.
+
+## Contributing
+
+Bug reports about wrong numbers are the most useful kind: include your macOS version, the engine, and what
+`footprint <pid>` says. `swift test` runs the tests. The accounting is in `MemwhereCore`, a library with no
+dependencies, so other apps can use it too.
+
+## License
+
+[MIT](LICENSE)
