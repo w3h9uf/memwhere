@@ -32,6 +32,15 @@ CODING AGENTS                                              RAM  compressed  proc
 
 *Example output, shortened.*
 
+## Menu bar app
+
+<img src="docs/images/menu-bar.png" width="270" alt="70% in use, 39 GB left, over a strip colored by what uses the memory">
+
+![Memory drawn to scale by category, booted simulators, and which models fit](docs/images/app.png)
+
+*Example data.* Build it with `scripts/build-app.sh`, then open `build/Memwhere.app`. Click for details,
+right-click to choose what the menu bar shows. There is no notarized download yet.
+
 ## Which of my models fit right now?
 
 ```
@@ -72,8 +81,8 @@ memwhere models          models on disk, and which ones fit right now
 --json                   machine-readable output
 ```
 
-memwhere only reads. It never stops a process or deletes a file, needs no root, and makes no network
-connections. `--json` output includes file paths and project folder names, so check it before sharing.
+The command line tool only reads. The app can also shut down a simulator, after you confirm. Neither deletes
+files, needs root, or makes network connections. `--json` output includes file paths and project folder names, so check it before sharing.
 
 ## Why other tools miss it
 

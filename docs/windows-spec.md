@@ -155,8 +155,8 @@ Many CUDA users run engines inside WSL2, where Windows sees only one virtual mac
 
 ## Phase 2: tray app
 
-WPF, with a tray icon. It should look like the Mac menu bar app. If `Sources/MemwhereApp` is not in the
-repository yet, ask the user for its source or preview images before designing anything.
+WPF, with a tray icon. It should look like the Mac menu bar app: see `docs/images/app.png` and
+`Sources/MemwhereApp`.
 
 - **Tray icon:** a small column that fills up with VRAM use. Tooltip: "61% of VRAM in use, 9.4 GB left", then the
   largest users. Always say whether a number is used or left; a bare "9.4 GB" is ambiguous.
