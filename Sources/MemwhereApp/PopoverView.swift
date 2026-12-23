@@ -237,7 +237,7 @@ struct GroupRow: View {
 
     private var stopButton: some View {
         // Unsaved state in the simulator is lost, so it takes a second click.
-        Button(isStopping ? "Shutting down…" : isConfirming ? "Click to confirm" : "Shut down") {
+        Button(isStopping ? "Shutting down…" : isConfirming ? "Confirm" : "Shut down") {
             if isConfirming { shutDown() }
             isConfirming.toggle()
         }

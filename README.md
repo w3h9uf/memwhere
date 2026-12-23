@@ -38,8 +38,7 @@ CODING AGENTS                                              RAM  compressed  proc
 
 ![Memory drawn to scale by category, booted simulators, and which models fit](docs/images/app.png)
 
-*Example data.* Build it with `scripts/build-app.sh`, then open `build/Memwhere.app`. Click for details,
-right-click to choose what the menu bar shows. There is no notarized download yet.
+*Example data.* Click for details. Right-click to choose what the menu bar shows, or to open it at login.
 
 ## Which of my models fit right now?
 
@@ -59,7 +58,17 @@ renamed by Ollama.
 
 ## Install
 
-Needs macOS 13 or later and Xcode 15 or later (or its command line tools).
+**App:** download `Memwhere-0.2.0.zip` from [Releases](https://github.com/w3h9uf/memwhere/releases/latest),
+unzip it and move Memwhere to Applications. macOS 13 or later, Apple silicon or Intel (Intel is untested).
+
+**Command line:** it is inside the app. To put it on your path:
+
+```sh
+sudo mkdir -p /usr/local/bin
+sudo ln -s /Applications/Memwhere.app/Contents/Helpers/memwhere /usr/local/bin/memwhere
+```
+
+**From source:** needs Xcode 15 or later. `scripts/build-app.sh` builds the app; for the command line tool only:
 
 ```sh
 git clone https://github.com/w3h9uf/memwhere.git
