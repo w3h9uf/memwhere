@@ -35,21 +35,19 @@ struct PopoverView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .lastTextBaseline, spacing: 8) {
+        HStack(alignment: .center, spacing: 10) {
             Text(store.snapshot.map { String(format: "%.0f", Double($0.room) / Double(1 << 30)) } ?? "–")
                 .font(.system(size: 52, weight: .bold).width(.compressed)).monospacedDigit()
                 .contentTransition(.numericText())
             VStack(alignment: .leading, spacing: 1) {
                 Text("GB of room for a model").font(.system(size: 14, weight: .semibold))
                 if let system = store.system {
-                    Text("\(size(system.total)) total, \(size(system.swapUsed)) in swap").foregroundStyle(Color.quiet).monospacedDigit()
+                    Text("\(percent(system.used, of: system.total)) of \(size(system.total)) in use, \(size(system.available)) available")
+                        .foregroundStyle(Color.quiet).monospacedDigit()
+                    Text("Pressure \(system.pressure), \(size(system.swapUsed)) in swap").foregroundStyle(Color.quiet).monospacedDigit()
                 }
             }
             Spacer()
-            if let pressure = store.system?.pressure, pressure != "normal" {
-                Text(pressure == "critical" ? "Out of memory" : "Under pressure")
-                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(Layer.model.color)
-            }
         }
         .accessibilityElement(children: .combine)
     }
@@ -148,7 +146,11 @@ struct MemoryPage: View {
                             }
                         }
                         Spacer(minLength: 4)
-                        Text(size(snapshot.bytes(layer))).font(.system(size: 17, weight: .semibold).width(.condensed)).monospacedDigit()
+                        VStack(alignment: .trailing, spacing: 1) {
+                            Text(size(snapshot.bytes(layer))).font(.system(size: 17, weight: .semibold).width(.condensed))
+                            Text(percent(snapshot.bytes(layer), of: snapshot.system.total)).font(.system(size: 11)).foregroundStyle(Color.quiet)
+                        }
+                        .monospacedDigit()
                         Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Color.quiet)
                             .opacity(groups.isEmpty ? 0 : 1)
                     }
@@ -185,7 +187,7 @@ struct MemoryPage: View {
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(snapshot.foldedGroups(layer), id: \.id) { group in
-                        GroupRow(group: group, isStopping: store.stopping.contains(group.detail ?? "")) {
+                        GroupRow(group: group, total: snapshot.system.total, isStopping: store.stopping.contains(group.detail ?? "")) {
                             Task { await store.shutDown(group) }
                         }
                         .onHover { hovered = $0 ? group.id : nil }
@@ -200,6 +202,7 @@ struct MemoryPage: View {
 
 struct GroupRow: View {
     var group: MemoryGroup
+    var total: UInt64
     var isStopping: Bool
     var shutDown: () -> Void
     @State private var isConfirming = false
@@ -209,6 +212,7 @@ struct GroupRow: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(group.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 6)
+                Text(percent(group.ram, of: total)).font(.system(size: 11)).foregroundStyle(Color.quiet).monospacedDigit()
                 Text(size(group.ram)).font(.system(size: 14, weight: .semibold).width(.condensed)).monospacedDigit()
             }
             HStack {

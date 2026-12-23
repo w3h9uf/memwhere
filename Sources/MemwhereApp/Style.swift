@@ -34,7 +34,7 @@ enum Layer: Hashable, CaseIterable {
 
     var title: String {
         switch self {
-        case .free: return "Free"
+        case .free: return "Unused"
         case .model: return "Models"
         case .simulator: return "Simulators"
         case .agent: return "Coding agents"
@@ -62,6 +62,15 @@ func size(_ bytes: UInt64) -> String {
     if gigabytes >= 99.95 { return String(format: "%.0f GB", gigabytes) }
     if gigabytes >= 0.995 { return String(format: "%.1f GB", gigabytes) }
     return String(format: "%.0f MB", Double(bytes) / Double(1 << 20))
+}
+
+func percent(_ bytes: UInt64, of total: UInt64) -> String {
+    let value = Double(bytes) / Double(max(1, total)) * 100
+    return value > 0 && value < 1 ? "<1%" : String(format: "%.0f%%", value)
+}
+
+extension SystemMemory {
+    var used: UInt64 { total - available }
 }
 
 extension Snapshot {

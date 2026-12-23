@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let popover = NSPopover()
     private var menuBarTimer: Timer?
     private var openTimer: Timer?
+    private var compositionTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         popover.behavior = .transient
@@ -17,10 +18,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.contentViewController = controller
         item.button?.target = self
         item.button?.action = #selector(toggle)
-        item.button?.imagePosition = .imageLeading
+        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         updateMenuBar()
         menuBarTimer = .scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.updateMenuBar() }
+        }
+        // Looking at every process costs a few seconds of CPU, so the colors refresh far less often than the numbers.
+        Task { await store.refresh(); updateMenuBar() }
+        compositionTimer = .scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.store.refresh(); self?.updateMenuBar() }
         }
         if CommandLine.arguments.contains("--open") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.toggle() }
@@ -30,31 +36,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func updateMenuBar() {
         store.refreshSystem()
         guard let system = store.system, let button = item.button else { return }
-        let room = Double(system.room) / Double(1 << 30)
-        button.image = Self.icon(used: 1 - Double(system.available) / Double(system.total))
-        button.title = String(format: "%.0f GB", room)
-        button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-        button.setAccessibilityLabel(String(format: "Memwhere, room for a %.0f gigabyte model", room))
+        button.image = MenuBarLabel(system: system, snapshot: store.snapshot, options: .saved).image()
+        button.title = ""
+        button.imagePosition = .imageOnly
+        let summary = "\(percent(system.used, of: system.total)) of memory in use, \(size(system.available)) available"
+        let largest = store.snapshot?.groups.prefix(5).map { "\(size($0.ram))  \($0.name)" } ?? []
+        button.toolTip = ([summary] + largest).joined(separator: "\n")
+        button.setAccessibilityLabel("Memwhere, \(summary)")
     }
 
-    /// A tiny core sample that fills up.
-    private static func icon(used: Double) -> NSImage {
-        let image = NSImage(size: NSSize(width: 10, height: 16), flipped: false) { rect in
-            let frame = rect.insetBy(dx: 1, dy: 1)
-            NSColor.black.setStroke()
-            let outline = NSBezierPath(rect: frame.insetBy(dx: 0.5, dy: 0.5))
-            outline.lineWidth = 1
-            outline.stroke()
-            NSColor.black.setFill()
-            NSRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height * used).fill()
-            return true
+    private func showOptions() {
+        let menu = NSMenu()
+        for (title, option) in MenuBarOptions.all {
+            let entry = NSMenuItem(title: title, action: #selector(toggleOption), keyEquivalent: "")
+            entry.target = self
+            entry.tag = option.rawValue
+            entry.state = MenuBarOptions.saved.contains(option) ? .on : .off
+            menu.addItem(entry)
         }
-        image.isTemplate = true
-        return image
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "Quit Memwhere", action: #selector(NSApplication.terminate), keyEquivalent: "q"))
+        item.menu = menu
+        item.button?.performClick(nil)
+        item.menu = nil
+    }
+
+    @objc private func toggleOption(_ sender: NSMenuItem) {
+        MenuBarOptions.saved.formSymmetricDifference(MenuBarOptions(rawValue: sender.tag))
+        updateMenuBar()
     }
 
     @objc private func toggle() {
         guard let button = item.button else { return }
+        if NSApp.currentEvent?.type == .rightMouseUp { showOptions(); return }
         if popover.isShown { popover.performClose(nil); return }
         NSApp.activate(ignoringOtherApps: true)
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
@@ -79,6 +93,18 @@ func render(to folder: String, store: Store) async {
         ("memory", PopoverView(store: store)), ("models", PopoverView(store: store, zoomed: .model)),
         ("simulators", PopoverView(store: store, zoomed: .simulator)), ("fit", PopoverView(store: store, page: .fit)),
     ]
+    if let system = store.system {
+        let every = MenuBarOptions([.percent, .available, .largest])
+        for (name, options) in [("bar-default", MenuBarOptions.standard), ("bar-everything", every)] {
+            let label = MenuBarLabel(system: system, snapshot: store.snapshot, options: options)
+            let renderer = ImageRenderer(content: label.padding(6).background(Color.black).environment(\.colorScheme, .dark))
+            renderer.scale = 4
+            if let image = renderer.cgImage {
+                try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
+                    .write(to: URL(fileURLWithPath: "\(folder)/\(name).png"))
+            }
+        }
+    }
     for (name, view) in screens {
         for (suffix, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let host = NSHostingView(rootView: view)
