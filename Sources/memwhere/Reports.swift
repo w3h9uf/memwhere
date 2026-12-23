@@ -94,10 +94,9 @@ struct ModelsReport {
         guard !models.isEmpty else {
             return "No GGUF or safetensors models found. If yours are somewhere unusual, add --dir <folder>."
         }
-        let room = snapshot.system.available > snapshot.reserve ? snapshot.system.available - snapshot.reserve : 0
         let nameWidth = terminal.width - 50
         var lines = [
-            terminal.paint("Room for a \(size(room)) model right now", .bold) + "   (GPU limit \(size(snapshot.system.gpuLimit)))",
+            terminal.paint("Room for a \(size(snapshot.room)) model right now", .bold) + "   (GPU limit \(size(snapshot.system.gpuLimit)))",
             "",
             terminal.paint(padded("MODEL", nameWidth) + "   on disk      needs  fits now?", .bold),
         ]

@@ -11,6 +11,7 @@ let package = Package(
     targets: [
         .target(name: "MemwhereCore"),
         .executableTarget(name: "memwhere", dependencies: ["MemwhereCore"]),
+        .executableTarget(name: "MemwhereApp", dependencies: ["MemwhereCore"]),
         .testTarget(name: "MemwhereCoreTests", dependencies: ["MemwhereCore"]),
     ]
 )
