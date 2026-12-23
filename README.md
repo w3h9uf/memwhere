@@ -108,6 +108,10 @@ those with the model's name and doesn't count anything twice.
 
 "GB" means 1024³ bytes, as in Activity Monitor. Finder shows slightly larger numbers.
 
+## Windows
+
+Not available yet. The plan for a version for NVIDIA GPUs is in [docs/windows-spec.md](docs/windows-spec.md).
+
 ## Contributing
 
 Bug reports about wrong numbers are the most useful kind: include your macOS version, the engine, and what
