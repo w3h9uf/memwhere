@@ -155,12 +155,14 @@ Many CUDA users run engines inside WSL2, where Windows sees only one virtual mac
 
 ## Phase 2: tray app
 
-WPF, with a tray icon. Follow the Mac app (branch `menu-bar-app`, `Sources/MemwhereApp`); ask the user for
-the preview images.
+WPF, with a tray icon. It should look like the Mac menu bar app. If `Sources/MemwhereApp` is not in the
+repository yet, ask the user for its source or preview images before designing anything.
 
-- **Tray icon:** a small column that fills up with VRAM use. Tooltip: "9.4 GB of VRAM free".
+- **Tray icon:** a small column that fills up with VRAM use. Tooltip: "61% of VRAM in use, 9.4 GB left", then the
+  largest users. Always say whether a number is used or left; a bare "9.4 GB" is ambiguous.
 - **Header:** one large number, the VRAM room for a model right now.
 - **"In memory":** two columns drawn to scale, VRAM and RAM, each layer tied to its row by a thin line.
+  Every row shows both GB and percent.
   Shared GPU memory gets a hatched layer inside RAM. If a model has spilled there, say so in words:
   "3.2 GB of this model is in slow memory".
 - **"What fits":** one bar per model, a line marking the room you have, hatching past the line, and the verdict.
