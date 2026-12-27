@@ -9,17 +9,46 @@ final class Store: ObservableObject {
     @Published var stopping: Set<String> = []
     @Published var problem: String?
 
+    @Published private(set) var log: ActivityLog
+
     private let isDemo: Bool
+    private var lastTimes: CPUTimes?
     private var isCapturing = false
     private var isScanning = false
 
     init(isDemo: Bool = false) {
         self.isDemo = isDemo
+        let saved = isDemo ? [:] : UserDefaults.standard.dictionary(forKey: "lastSeen") as? [String: Date] ?? [:]
+        log = ActivityLog(lastSeen: saved)
+        log.forget(before: Date().addingTimeInterval(-60 * 86400))
         if isDemo {
             snapshot = Demo.snapshot
             models = Demo.models
             system = snapshot?.system
+            log.record(Demo.working)
         }
+    }
+
+    /// Cheap: only reads CPU times, and matches them to the groups of the last full look.
+    func watchActivity() {
+        guard !isDemo, let snapshot else { return }
+        let times = CPUTimes.read()
+        if let lastTimes {
+            let named = Set(snapshot.groups.filter { $0.kind != .system }.map(\.id))
+            record(times.workingGroups(since: lastTimes, members: snapshot.members).intersection(named))
+        }
+        lastTimes = times
+    }
+
+    func noteFrontmost(_ pid: pid_t) {
+        guard !isDemo, let id = snapshot?.members[pid], id.hasPrefix("app/") else { return }
+        record([id])
+    }
+
+    private func record(_ ids: Set<String>) {
+        log.record(ids)
+        // Models are identified by process, so they mean nothing after a restart.
+        UserDefaults.standard.set(log.lastSeen.filter { !$0.key.hasPrefix("model/") }, forKey: "lastSeen")
     }
 
     /// Cheap enough to run all day for the menu bar number.
@@ -38,6 +67,7 @@ final class Store: ObservableObject {
         if let result {
             withAnimation(.snappy) { snapshot = result }
             system = result.system
+            record(Set(result.groups.filter { $0.isWorking == true }.map(\.id)))
         }
     }
 
@@ -70,6 +100,11 @@ final class Store: ObservableObject {
 
 /// Made-up data for screenshots, so nobody's project names end up in one.
 enum Demo {
+    static let working = ["simulator/3F2504E0-4F89-41D3-9A0C-0305E82C3301/iPhone 18 Pro", "agent//Claude Code: my-website",
+                          "app//Safari", "model/llama-server, pid 4242/glm-4.7-flash:q8_0"]
+    static let hoursIdle: [String: Double] = ["Store screenshots": 71, "iPhone 16e": 5, "Codex: api-server": 26,
+                                              "Google Chrome": 3, "Docker": 200, "Xcode": 0.4]
+
     static let snapshot: Snapshot = {
         let gb = Double(1 << 30)
         func group(_ kind: String, _ name: String, _ detail: String?, _ ram: Double, weights: Double = 0,
@@ -80,6 +115,7 @@ enum Demo {
                 "uncompressedInRAM": UInt64((ram - compressed * 0.4) * gb), "ram": UInt64(ram * gb), "modelFiles": [String](),
             ]
             value["detail"] = detail
+            value["lastActive"] = hoursIdle[name].map { Date().addingTimeInterval(-$0 * 3600).timeIntervalSinceReferenceDate }
             return value
         }
         let system: [String: Any] = [

@@ -84,6 +84,7 @@ struct MemoryPage: View {
     var snapshot: Snapshot
     @Binding var zoomed: Layer?
     @State private var hovered: String?
+    @State private var longestIdleFirst = false
 
     private let columnWidth: CGFloat = 72
     private let gutter: CGFloat = 34
@@ -106,7 +107,7 @@ struct MemoryPage: View {
     private var slabs: [Slab] {
         let raw: [Slab]
         if let zoomed {
-            raw = snapshot.foldedGroups(zoomed).enumerated().map { index, group in
+            raw = ordered(zoomed).enumerated().map { index, group in
                 Slab(id: group.id, layer: zoomed, bytes: group.ram, shade: [1, 0.78, 0.6][index % 3])
             }
         } else {
@@ -141,7 +142,7 @@ struct MemoryPage: View {
                     HStack(spacing: 8) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(layer.title).fontWeight(.semibold)
-                            if let subtitle = subtitle(groups) {
+                            if let subtitle = layer == .simulator ? simulatorSubtitle(groups) : subtitle(groups) {
                                 Text(subtitle).font(.system(size: 11)).foregroundStyle(Color.quiet).lineLimit(1).truncationMode(.middle)
                             }
                         }
@@ -163,6 +164,18 @@ struct MemoryPage: View {
         }
     }
 
+    private func ordered(_ layer: Layer) -> [MemoryGroup] {
+        let groups = snapshot.foldedGroups(layer)
+        guard longestIdleFirst, layer != .system else { return groups }
+        // Unknown goes last: not knowing is no reason to suggest shutting something down.
+        return groups.sorted { (store.log.lastActive($0) ?? .distantFuture) < (store.log.lastActive($1) ?? .distantFuture) }
+    }
+
+    private func simulatorSubtitle(_ groups: [MemoryGroup]) -> String {
+        let devices = groups.filter { $0.simulatorUDID != nil }
+        return "\(devices.count) booted, \(devices.filter { store.log.status($0) == .working }.count) working now"
+    }
+
     private func subtitle(_ groups: [MemoryGroup]) -> String? {
         guard let first = groups.first else { return nil }
         return groups.count == 1 ? first.name : "\(first.name) and \(groups.count - 1) more"
@@ -181,13 +194,20 @@ struct MemoryPage: View {
             }
             .buttonStyle(.plain).padding(.bottom, 8)
             .accessibilityLabel("Back to everything")
+            if layer != .system, snapshot.groups(layer).count > 1 {
+                Button(longestIdleFirst ? "Longest idle first" : "Largest first") {
+                    withAnimation(.snappy) { longestIdleFirst.toggle() }
+                }
+                .buttonStyle(.plain).font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.quiet)
+                .padding(.bottom, 8).help("Change the order")
+            }
             if let problem = store.problem {
                 Text(problem).font(.system(size: 11)).foregroundStyle(Layer.model.color).padding(.bottom, 6)
             }
             ScrollView {
                 VStack(spacing: 0) {
-                    ForEach(snapshot.foldedGroups(layer), id: \.id) { group in
-                        GroupRow(group: group, total: snapshot.system.total, isStopping: store.stopping.contains(group.detail ?? "")) {
+                    ForEach(ordered(layer), id: \.id) { group in
+                        GroupRow(group: group, status: store.log.status(group), total: snapshot.system.total, isStopping: store.stopping.contains(group.detail ?? "")) {
                             Task { await store.shutDown(group) }
                         }
                         .onHover { hovered = $0 ? group.id : nil }
@@ -202,6 +222,7 @@ struct MemoryPage: View {
 
 struct GroupRow: View {
     var group: MemoryGroup
+    var status: ActivityStatus
     var total: UInt64
     var isStopping: Bool
     var shutDown: () -> Void
@@ -216,14 +237,22 @@ struct GroupRow: View {
                 Text(size(group.ram)).font(.system(size: 14, weight: .semibold).width(.condensed)).monospacedDigit()
             }
             HStack {
-                Text(note).font(.system(size: 11)).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
+                (activity + Text(note).foregroundColor(.quiet)).font(.system(size: 11)).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 6)
                 if group.simulatorUDID != nil { stopButton }
             }
+            .help(group.compressed > 0 ? "\(group.processCount) processes, \(size(group.compressed)) compressed" : "\(group.processCount) processes")
         }
         .padding(.vertical, 9)
         .overlay(alignment: .top) { Rectangle().fill(Color.hairline).frame(height: 1) }
         .contentShape(Rectangle())
+    }
+
+    private var activity: Text {
+        if status == .unknown { return Text("") }
+        let color = status == .working ? Layer.system.color : Color.quiet
+        return Text(status.text).foregroundColor(color).fontWeight(status == .working ? .semibold : .regular)
+            + Text(note.isEmpty ? "" : group.kind == .model ? ". " : ", ").foregroundColor(.quiet)
     }
 
     private var note: String {
@@ -232,7 +261,9 @@ struct GroupRow: View {
         }
         if group.kind == .model { return group.detail ?? "" }
         let processes = group.processCount == 1 ? "1 process" : "\(group.processCount) processes"
-        return group.compressed >= 100 << 20 ? "\(processes), \(size(group.compressed)) compressed" : processes
+        if status == .unknown { return processes }
+        if group.simulatorUDID != nil { return "" }
+        return group.compressed >= 100 << 20 ? "\(size(group.compressed)) compressed" : processes
     }
 
     private var stopButton: some View {

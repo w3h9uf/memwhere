@@ -97,11 +97,12 @@ extension Snapshot {
         }
         tail.name = "\(rest.count) smaller"
         tail.detail = nil
+        tail.lastActive = nil
+        tail.isWorking = nil
         return shown + [tail]
     }
 }
 
 extension MemoryGroup {
-    var id: String { "\(kind.rawValue)/\(detail ?? "")/\(name)" }
     var simulatorUDID: String? { kind == .simulator ? detail : nil }
 }

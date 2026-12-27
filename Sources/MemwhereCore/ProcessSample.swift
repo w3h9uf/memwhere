@@ -29,10 +29,12 @@ public struct ProcessSample {
     /// Bytes of this process held by the compressor or swap, at their uncompressed size.
     public var compressed: UInt64
     public var mappedModels: [MappedModelFile]
+    public var startTime: Date?
 
     public init(pid: Int32, parentPID: Int32 = 1, responsiblePID: Int32? = nil, path: String,
                 arguments: [String] = [], workingDirectory: String? = nil,
-                footprint: UInt64 = 0, compressed: UInt64 = 0, mappedModels: [MappedModelFile] = []) {
+                footprint: UInt64 = 0, compressed: UInt64 = 0, mappedModels: [MappedModelFile] = [],
+                startTime: Date? = nil) {
         self.pid = pid
         self.parentPID = parentPID
         self.responsiblePID = responsiblePID ?? pid
@@ -42,6 +44,7 @@ public struct ProcessSample {
         self.footprint = footprint
         self.compressed = compressed
         self.mappedModels = mappedModels
+        self.startTime = startTime
     }
 
     /// `compressed` can exceed `footprint` (it also counts shared pages), so this is an estimate.
@@ -94,7 +97,8 @@ public enum ProcessSampler {
             responsiblePID: responsiblePID(of: pid),
             path: path,
             footprint: readable ? usage.ri_phys_footprint : (top?.memory ?? 0),
-            compressed: top?.compressed ?? 0
+            compressed: top?.compressed ?? 0,
+            startTime: Date(timeIntervalSince1970: Double(info.kp_proc.p_un.__p_starttime.tv_sec))
         )
         guard readable else { return process }
         process.arguments = arguments(of: pid)

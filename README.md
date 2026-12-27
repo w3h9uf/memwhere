@@ -58,7 +58,7 @@ renamed by Ollama.
 
 ## Install
 
-**App:** download `Memwhere-0.2.0.zip` from [Releases](https://github.com/w3h9uf/memwhere/releases/latest),
+**App:** download `Memwhere-0.3.0.zip` from [Releases](https://github.com/w3h9uf/memwhere/releases/latest),
 unzip it and move Memwhere to Applications. macOS 13 or later, Apple silicon or Intel (Intel is untested).
 
 **Command line:** it is inside the app. To put it on your path:
@@ -111,11 +111,17 @@ those with the model's name and doesn't count anything twice.
 - **Coding agents:** Claude Code, Codex, Gemini CLI, OpenCode and Aider, with everything they started,
   grouped by project folder.
 - **Apps:** helpers are added to the app macOS holds responsible for them.
+- **Working or idle:** a group is working if it uses more than 5% of one CPU core, or, for apps, if you are using
+  it. The menu bar app checks once a minute.
 - **Compressed memory:** shared out in proportion to what each process has in the compressor.
 
 ## What is estimated
 
 - **RAM per group.** macOS doesn't report how well each process compressed, so all get the average ratio.
+- **"Idle up to".** For the time before memwhere was watching, it goes by what is on disk: when a simulator was
+  started or last had an app installed, when a Claude Code project's transcript last changed, when macOS says an
+  app was last used, and when a model server or another agent was started. It may have been used since, hence
+  "up to". Background work also counts as working, so check before you shut something down.
 - **"needs".** Weights, plus attention cache at 16-bit precision, plus 512 MB. It is too high for
   sliding-window and quantized caches. If a model doesn't describe its cache, 5% of its size is used.
 - **"fits now".** Assumes the whole model goes on the GPU and keeps 5% of RAM in reserve. Mixture-of-experts

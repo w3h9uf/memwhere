@@ -56,6 +56,13 @@ struct Overview {
         return result
     }
 
+    private func activity(_ group: MemoryGroup) -> String? {
+        guard group.kind != .system else { return nil }
+        if group.isWorking == true { return ActivityStatus.working.text }
+        // A single look can't tell how long something has been idle, only when it was last known to be used.
+        return group.lastActive == nil ? nil : ActivityLog().status(group).text
+    }
+
     private func section(_ kind: GroupKind, _ title: String) -> [String] {
         let all = snapshot.groups.filter { $0.kind == kind }
         guard !all.isEmpty else { return [] }
@@ -66,14 +73,17 @@ struct Overview {
             lines.append(padded(truncated("  " + printable(group.name), nameWidth), nameWidth)
                 + rightAligned(size(group.ram), 11) + rightAligned(size(group.compressed), 12)
                 + rightAligned("\(group.processCount)", 11))
+            if kind != .model, kind != .simulator, let activity = activity(group) {
+                lines.append(terminal.paint("    \(activity)", .gray))
+            }
             if kind == .model {
                 let weights = group.mappedWeights > 0
                     ? "\(size(group.mappedWeights)) weights (Activity Monitor shows only \(size(group.footprint)))"
                     : "weights are part of the process's own memory"
-                lines.append(terminal.paint(truncated("    \(printable(group.detail ?? "")): \(weights)", terminal.width), .gray))
+                lines.append(terminal.paint(truncated("    \(activity(group).map { $0 + ". " } ?? "")\(printable(group.detail ?? "")): \(weights)", terminal.width), .gray))
             }
             if kind == .simulator, let udid = group.detail {
-                lines.append(terminal.paint("    xcrun simctl shutdown \(udid)", .gray))
+                lines.append(terminal.paint("    \(activity(group).map { $0 + ": " } ?? "")xcrun simctl shutdown \(udid)", .gray))
             }
         }
         if all.count > shown.count {

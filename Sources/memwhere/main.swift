@@ -1,7 +1,7 @@
 import Foundation
 import MemwhereCore
 
-let version = "0.2.0"
+let version = "0.3.0"
 let usage = """
 memwhere \(version): see what is really using your Mac's unified memory.
 
@@ -23,6 +23,7 @@ func fail(_ message: String) -> Never {
 
 func printJSON(_ value: some Encodable) {
     let encoder = JSONEncoder()
+    encoder.dateEncodingStrategy = .iso8601
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
     guard let data = try? encoder.encode(value) else { fail("could not encode the result") }
     print(String(decoding: data, as: UTF8.self))

@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var menuBarTimer: Timer?
     private var openTimer: Timer?
     private var compositionTimer: Timer?
+    private var activityTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         popover.behavior = .transient
@@ -28,6 +29,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         Task { await store.refresh(); updateMenuBar() }
         compositionTimer = .scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.store.refresh(); self?.updateMenuBar() }
+        }
+        activityTimer = .scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                // Left in front of an empty chair doesn't count as being used.
+                let anyInput = CGEventType(rawValue: ~0)!
+                let away = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput) > 120
+                if !away, let front = NSWorkspace.shared.frontmostApplication { self?.store.noteFrontmost(front.processIdentifier) }
+                self?.store.watchActivity()
+            }
         }
         if CommandLine.arguments.contains("--open") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.toggle() }

@@ -20,11 +20,22 @@ public struct MemoryGroup: Codable, Equatable {
     public var ram: UInt64 = 0
     /// Files this group's processes have mapped. Used to match running models to models on disk.
     public var modelFiles: [String]
+    /// Used at least this recently, going by traces on disk. It may have been used since.
+    public var lastActive: Date?
+    /// Used a noticeable amount of CPU while the snapshot was taken.
+    public var isWorking: Bool?
+
+    /// Stays the same between snapshots.
+    public var id: String { "\(kind.rawValue)/\(detail ?? "")/\(name)" }
 }
 
 public struct Snapshot: Codable {
     public var system: SystemMemory
     public var groups: [MemoryGroup]
+    /// Which group each process is in.
+    public private(set) var members: [Int32: String] = [:]
+
+    private enum CodingKeys: String, CodingKey { case system, groups }
 
     public init(system: SystemMemory, groups: [MemoryGroup]) {
         self.system = system
@@ -39,9 +50,17 @@ public struct Snapshot: Codable {
     }
 
     public static func capture(modelNames: [String: String] = [:]) -> Snapshot? {
-        let processes = ProcessSampler.sampleAll()
+        let before = CPUTimes.read()
+        let processes = ProcessSampler.sampleAll() // Takes a second or more, long enough to see who is working.
         guard let system = SystemMemory.read() else { return nil }
-        return Snapshot(system: system, groups: Grouper(processes: processes, modelNames: modelNames).groups())
+        let grouper = Grouper(processes: processes, modelNames: modelNames, evidence: .onDisk)
+        var snapshot = Snapshot(system: system, groups: grouper.groups())
+        snapshot.members = grouper.members()
+        let working = CPUTimes.read().workingGroups(since: before, members: snapshot.members)
+        for index in snapshot.groups.indices where snapshot.groups[index].kind != .system {
+            snapshot.groups[index].isWorking = working.contains(snapshot.groups[index].id)
+        }
+        return snapshot
     }
 
     public func ram(_ kind: GroupKind) -> UInt64 {
@@ -60,12 +79,15 @@ struct Grouper {
     let byPID: [Int32: ProcessSample]
     let modelNames: [String: String]
     let simulatorName: (String) -> String?
+    let evidence: ActivityEvidence
 
     init(processes: [ProcessSample], modelNames: [String: String] = [:],
-         simulatorName: @escaping (String) -> String? = Grouper.simulatorNameOnDisk) {
+         simulatorName: @escaping (String) -> String? = Grouper.simulatorNameOnDisk,
+         evidence: ActivityEvidence = .none) {
         byPID = Dictionary(processes.map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
         self.modelNames = modelNames
         self.simulatorName = simulatorName
+        self.evidence = evidence
     }
 
     private struct Key: Hashable { var kind: GroupKind; var id: String }
@@ -89,6 +111,7 @@ struct Grouper {
                 }
                 if !group.modelFiles.contains(file.path) { group.modelFiles.append(file.path) }
             }
+            if let used = lastActive(process, in: group) { group.lastActive = max(used, group.lastActive ?? used) }
             group.processCount += 1
             group.footprint += process.footprint
             group.compressed += process.compressed
@@ -96,6 +119,33 @@ struct Grouper {
             result[key] = group
         }
         return Array(result.values)
+    }
+
+    func members() -> [Int32: String] {
+        byPID.mapValues { process in
+            let (key, name, detail) = classify(process)
+            return "\(key.kind.rawValue)/\(detail ?? "")/\(name)"
+        }
+    }
+
+    /// Only the processes that stand for the whole group say anything about when a person last used it.
+    private func lastActive(_ process: ProcessSample, in group: MemoryGroup) -> Date? {
+        switch group.kind {
+        case .model:
+            return process.startTime
+        case .simulator:
+            guard process.executable == "launchd_sim", let udid = group.detail else { return nil }
+            return [process.startTime, evidence.simulator(udid)].compactMap { $0 }.max()
+        case .agent:
+            guard let agent = Self.agentName(process) else { return nil }
+            let transcript = agent == "Claude Code" ? process.workingDirectory.flatMap(evidence.claudeCode) : nil
+            return [process.startTime, transcript].compactMap { $0 }.max()
+        case .app:
+            guard process.responsiblePID == process.pid, let end = process.path.range(of: ".app/") else { return nil }
+            return evidence.app(String(process.path[..<end.lowerBound]) + ".app")
+        case .system:
+            return nil
+        }
     }
 
     private func classify(_ process: ProcessSample) -> (Key, String, String?) {
