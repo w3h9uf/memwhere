@@ -20,6 +20,10 @@ extension Color {
 /// One layer of the core sample. Free space and the kernel are layers too, so the column always adds up.
 enum Layer: Hashable, CaseIterable {
     case free, model, simulator, agent, app, system, kernel
+    /// Several kinds added up. Never a layer of memory.
+    case mixed
+
+    static let allCases: [Layer] = [.free, .model, .simulator, .agent, .app, .system, .kernel]
 
     var kind: GroupKind? {
         switch self {
@@ -28,7 +32,7 @@ enum Layer: Hashable, CaseIterable {
         case .agent: return .agent
         case .app: return .app
         case .system: return .system
-        case .free, .kernel: return nil
+        case .free, .kernel, .mixed: return nil
         }
     }
 
@@ -41,6 +45,7 @@ enum Layer: Hashable, CaseIterable {
         case .app: return "Apps"
         case .system: return "macOS processes"
         case .kernel: return "Kernel and file cache"
+        case .mixed: return "Smaller"
         }
     }
 
@@ -53,6 +58,7 @@ enum Layer: Hashable, CaseIterable {
         case .app: return Color(light: 0x2F6FB5, dark: 0x4C8FD6)
         case .system: return Color(light: 0x5F8F4E, dark: 0x79AC66)
         case .kernel: return Color(light: 0x9AA6A3, dark: 0x5B6866)
+        case .mixed: return .quiet
         }
     }
 }

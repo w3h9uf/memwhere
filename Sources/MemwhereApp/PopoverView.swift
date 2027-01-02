@@ -2,7 +2,7 @@ import MemwhereCore
 import SwiftUI
 
 struct PopoverView: View {
-    enum Page { case memory, fit }
+    enum Page { case memory, processor, queue, fit }
 
     @ObservedObject var store: Store
     @State var page = Page.memory
@@ -13,11 +13,20 @@ struct PopoverView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header.padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 16)
+            Group {
+                switch page {
+                case .processor: processorHeader
+                case .queue: queueHeader
+                default: header
+                }
+            }
+            .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 16)
             Group {
                 if let snapshot = store.snapshot {
                     switch page {
                     case .memory: MemoryPage(store: store, snapshot: snapshot, zoomed: $zoomed)
+                    case .processor: ProcessorPage(store: store, snapshot: snapshot)
+                    case .queue: QueuePage(queue: store.queue, snapshot: snapshot)
                     case .fit: FitPage(store: store, snapshot: snapshot) { page = .memory; zoomed = .simulator }
                     }
                 } else {
@@ -52,9 +61,43 @@ struct PopoverView: View {
         .accessibilityElement(children: .combine)
     }
 
+    private func headline(_ number: String, _ title: String, alert: Bool = false, _ lines: [String]) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            Text(number).font(.system(size: 52, weight: .bold).width(.compressed)).monospacedDigit().contentTransition(.numericText())
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 14, weight: .semibold))
+                ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+                    Text(line).fontWeight(alert && index == 0 ? .semibold : .regular).monospacedDigit()
+                        .foregroundStyle(alert && index == 0 ? Layer.model.color : Color.quiet)
+                }
+            }
+            Spacer()
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var processorHeader: some View {
+        let use = store.processor, pressure = store.system?.pressure ?? "normal"
+        return headline(use.map { String(format: "%.0f", $0.free) } ?? "–", "of \(ProcessInfo.processInfo.processorCount) cores free",
+                        alert: use?.isFull == true || pressure != "normal", [
+            use.map { $0.verdict(pressure: pressure) } ?? " ",
+            use.map { "\($0.threads) threads want a core right now" } ?? " ",
+        ])
+    }
+
+    private var queueHeader: some View {
+        let queue = store.queue, longest = queue.waiting.first.map { Date().timeIntervalSince1970 - $0.since }
+        return headline("\(queue.waiting.count)", queue.waiting.count == 1 ? "job waiting" : "jobs waiting", [
+            queue.slots.map { "\(queue.running.count) of \($0) slots in use" } ?? "\(queue.running.count) running",
+            longest.map { "Longest wait \(max(1, Int($0 / 60))) min" } ?? "Nothing is held up",
+        ])
+    }
+
     private var footer: some View {
         HStack(spacing: 18) {
             tab("In memory", .memory)
+            tab("Processor", .processor)
+            if !store.queue.jobs.isEmpty || page == .queue { tab("Queue", .queue) }
             tab("What fits", .fit)
             Spacer()
             Button("Quit") { NSApp.terminate(nil) }.buttonStyle(.plain).foregroundStyle(Color.quiet)
@@ -108,10 +151,10 @@ struct MemoryPage: View {
         let raw: [Slab]
         if let zoomed {
             raw = ordered(zoomed).enumerated().map { index, group in
-                Slab(id: group.id, layer: zoomed, bytes: group.ram, shade: [1, 0.78, 0.6][index % 3])
+                Slab(id: group.id, layer: zoomed, amount: group.ram, shade: [1, 0.78, 0.6][index % 3])
             }
         } else {
-            raw = layers.map { Slab(id: $0.title, layer: $0, bytes: snapshot.bytes($0)) }
+            raw = layers.map { Slab(id: $0.title, layer: $0, amount: snapshot.bytes($0)) }
         }
         return CoreSample.layout(raw, height: height, width: columnWidth)
     }

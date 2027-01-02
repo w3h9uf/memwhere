@@ -24,6 +24,8 @@ public struct MemoryGroup: Codable, Equatable {
     public var lastActive: Date?
     /// Used a noticeable amount of CPU while the snapshot was taken.
     public var isWorking: Bool?
+    /// When a simulator was booted. The first minutes are by far the busiest.
+    public var started: Date?
 
     /// Stays the same between snapshots.
     public var id: String { "\(kind.rawValue)/\(detail ?? "")/\(name)" }
@@ -75,6 +77,10 @@ public struct Snapshot: Codable {
     }
 }
 
+public enum Simulator {
+    public static func name(_ udid: String) -> String? { Grouper.simulatorNameOnDisk(udid) }
+}
+
 struct Grouper {
     let byPID: [Int32: ProcessSample]
     let modelNames: [String: String]
@@ -112,6 +118,7 @@ struct Grouper {
                 if !group.modelFiles.contains(file.path) { group.modelFiles.append(file.path) }
             }
             if let used = lastActive(process, in: group) { group.lastActive = max(used, group.lastActive ?? used) }
+            if group.kind == .simulator, process.executable == "launchd_sim" { group.started = process.startTime }
             group.processCount += 1
             group.footprint += process.footprint
             group.compressed += process.compressed

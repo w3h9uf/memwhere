@@ -1,7 +1,7 @@
 import Foundation
 import MemwhereCore
 
-let version = "0.3.0"
+let version = "0.4.0"
 let usage = """
 memwhere \(version): see what is really using your Mac's unified memory.
 

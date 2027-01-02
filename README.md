@@ -40,6 +40,26 @@ CODING AGENTS                                              RAM  compressed  proc
 
 *Example data.* Click for details. Right-click to choose what the menu bar shows, or to open it at login.
 
+### Is it memory, or the processor?
+
+![Cores drawn to scale by who is using them, and a queue of test jobs](docs/images/processor.png)
+
+*Example data.*
+
+When everything is slow, **Processor** shows which of the two is full, and who has the cores: simulators (a freshly
+booted one is the busiest thing on most Macs), coding agents and what they started, and apps.
+
+**Queue** shows jobs that share something scarce, such as UI tests taking turns on a few simulators. It appears when a
+script reports one: write a JSON file per job to `~/Library/Application Support/Memwhere/Queue`, rewrite it when the
+job starts, and delete it at the end.
+
+```json
+{"pid": 4242, "name": "my-website", "detail": "testCheckout", "simulator": "<UDID>", "state": "waiting", "since": 1798853854, "slots": 3}
+```
+
+`state` is `waiting` or `running`, and `since` is when that state began. `detail`, `simulator` and `slots` are optional.
+Jobs whose process is gone are ignored.
+
 ## Which of my models fit right now?
 
 ```
@@ -58,7 +78,7 @@ renamed by Ollama.
 
 ## Install
 
-**App:** download `Memwhere-0.3.0.zip` from [Releases](https://github.com/w3h9uf/memwhere/releases/latest),
+**App:** download `Memwhere-0.4.0.zip` from [Releases](https://github.com/w3h9uf/memwhere/releases/latest),
 unzip it and move Memwhere to Applications. macOS 13 or later, Apple silicon or Intel (Intel is untested).
 
 **Command line:** it is inside the app. To put it on your path:
@@ -113,6 +133,8 @@ those with the model's name and doesn't count anything twice.
 - **Apps:** helpers are added to the app macOS holds responsible for them.
 - **Working or idle:** a group is working if it uses more than 5% of one CPU core, or, for apps, if you are using
   it. The menu bar app checks once a minute.
+- **Processor:** CPU time each group used over about three seconds, while the window is open. "Busy threads" are running
+  or waiting for a core.
 - **Compressed memory:** shared out in proportion to what each process has in the compressor.
 
 ## What is estimated
@@ -128,6 +150,8 @@ those with the model's name and doesn't count anything twice.
   models that stream from disk can run in less.
 - **Duplicates.** Compared by tensor names, types, shapes and sampled data, not every byte. Check before you
   delete. Copies made in Finder may already share storage.
+- **"macOS itself" on the Processor page.** All cores in use, minus what we can attribute. It includes processes of
+  other users and ones that started and ended between two looks.
 - **Kernel, shared libraries and file cache.** What is left after everything else, not a measurement.
 
 "GB" means 1024³ bytes, as in Activity Monitor. Finder shows slightly larger numbers.

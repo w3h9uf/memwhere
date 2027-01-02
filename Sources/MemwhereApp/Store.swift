@@ -8,11 +8,17 @@ final class Store: ObservableObject {
     @Published var models: [DiskModel]?
     @Published var stopping: Set<String> = []
     @Published var problem: String?
+    @Published var processor: ProcessorUse?
+    @Published var queue = JobQueue(jobs: [])
 
     @Published private(set) var log: ActivityLog
 
     private let isDemo: Bool
     private var lastTimes: CPUTimes?
+    private var processorTimes: CPUTimes?
+    private var lastTicks: ProcessorTicks?
+    /// Share of all cores in use over the last few seconds, 0 to 1.
+    private(set) var processorShare: Double?
     private var isCapturing = false
     private var isScanning = false
 
@@ -26,6 +32,8 @@ final class Store: ObservableObject {
             models = Demo.models
             system = snapshot?.system
             log.record(Demo.working)
+            processor = Demo.processor
+            queue = Demo.queue
         }
     }
 
@@ -38,6 +46,23 @@ final class Store: ObservableObject {
             record(times.workingGroups(since: lastTimes, members: snapshot.members).intersection(named))
         }
         lastTimes = times
+    }
+
+    /// Cheap enough for every few seconds, but only while someone is looking.
+    func watchProcessor() {
+        guard !isDemo else { return }
+        queue = JobQueue.read()
+        guard let snapshot else { return }
+        let times = CPUTimes.read()
+        if let processorTimes, let use = times.processorUse(since: processorTimes, members: snapshot.members) {
+            withAnimation(.snappy) { processor = use }
+        }
+        processorTimes = times
+    }
+
+    func stopWatchingProcessor() {
+        processorTimes = nil
+        if !isDemo { processor = nil }
     }
 
     func noteFrontmost(_ pid: pid_t) {
@@ -53,7 +78,11 @@ final class Store: ObservableObject {
 
     /// Cheap enough to run all day for the menu bar number.
     func refreshSystem() {
-        if !isDemo { system = SystemMemory.read() }
+        guard !isDemo else { return }
+        system = SystemMemory.read()
+        let ticks = ProcessorTicks.read()
+        if let ticks, let lastTicks { processorShare = ticks.share(since: lastTicks) }
+        lastTicks = ticks
     }
 
     /// Looks at every process, which takes a few seconds, so only runs while the popover is open.
@@ -105,6 +134,27 @@ enum Demo {
     static let hoursIdle: [String: Double] = ["Store screenshots": 71, "iPhone 16e": 5, "Codex: api-server": 26,
                                               "Google Chrome": 3, "Docker": 200, "Xcode": 0.4]
 
+    static let processor = ProcessorUse(coreCount: 18, busy: 17.3, shares: [
+        "simulator/3F2504E0-4F89-41D3-9A0C-0305E82C3303/iPhone 16e": .init(cores: 5.1, threads: 129),
+        "agent//Codex: api-server": .init(cores: 3.2, threads: 4, leader: "cargo"),
+        "simulator/3F2504E0-4F89-41D3-9A0C-0305E82C3301/iPhone 18 Pro": .init(cores: 2.4, threads: 9, leader: "MyWebsite"),
+        "agent//Claude Code: my-website": .init(cores: 1.3, threads: 3, leader: "node"),
+        "app//Google Chrome": .init(cores: 0.6, threads: 2), "app//Docker": .init(cores: 0.3, threads: 1),
+        "app//Safari": .init(cores: 0.03, threads: 0),
+    ])
+
+    static let queue: JobQueue = {
+        let now = Date().timeIntervalSince1970
+        func job(_ pid: Int32, _ name: String, _ detail: String, _ simulator: String, _ state: Job.State, _ seconds: Double) -> Job {
+            Job(pid: pid, name: name, detail: detail, simulator: "3F2504E0-4F89-41D3-9A0C-0305E82C330" + simulator, state: state, since: now - seconds, slots: 3)
+        }
+        return JobQueue(jobs: [
+            job(1, "my-website", "testCheckout", "1", .running, 95), job(2, "recipes", "testImport", "3", .running, 40),
+            job(3, "recipes", "testSharing", "3", .waiting, 410), job(4, "my-website", "testSignIn", "1", .waiting, 180),
+            job(5, "screenshots", "make-shots.sh", "2", .waiting, 65),
+        ])
+    }()
+
     static let snapshot: Snapshot = {
         let gb = Double(1 << 30)
         func group(_ kind: String, _ name: String, _ detail: String?, _ ram: Double, weights: Double = 0,
@@ -115,6 +165,7 @@ enum Demo {
                 "uncompressedInRAM": UInt64((ram - compressed * 0.4) * gb), "ram": UInt64(ram * gb), "modelFiles": [String](),
             ]
             value["detail"] = detail
+            if name == "iPhone 16e" { value["started"] = Date().addingTimeInterval(-80).timeIntervalSinceReferenceDate }
             value["lastActive"] = hoursIdle[name].map { Date().addingTimeInterval(-$0 * 3600).timeIntervalSinceReferenceDate }
             return value
         }

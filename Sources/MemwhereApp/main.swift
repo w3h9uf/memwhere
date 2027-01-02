@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var openTimer: Timer?
     private var compositionTimer: Timer?
     private var activityTimer: Timer?
+    private var processorTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         popover.behavior = .transient
@@ -47,7 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func updateMenuBar() {
         store.refreshSystem()
         guard let system = store.system, let button = item.button else { return }
-        button.image = MenuBarLabel(system: system, snapshot: store.snapshot, options: .saved).image()
+        button.image = MenuBarLabel(system: system, snapshot: store.snapshot, options: .saved, processor: store.processorShare).image()
         button.title = ""
         button.imagePosition = .imageOnly
         let summary = "\(percent(system.used, of: system.total)) of memory in use, \(size(system.available)) available"
@@ -102,6 +103,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if popover.isShown { popover.performClose(nil); return }
         NSApp.activate(ignoringOtherApps: true)
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        store.watchProcessor()
+        processorTimer = .scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.store.watchProcessor() }
+        }
         Task { await store.refresh() }
         openTimer = .scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.store.refresh() }
@@ -111,6 +116,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func popoverDidClose(_ notification: Notification) {
         openTimer?.invalidate()
         openTimer = nil
+        processorTimer?.invalidate()
+        processorTimer = nil
+        store.stopWatchingProcessor()
     }
 }
 
@@ -119,14 +127,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 func render(to folder: String, store: Store) async {
     await store.refresh()
     await store.scanModels()
+    store.watchProcessor()
+    try? await Task.sleep(nanoseconds: 3_000_000_000)
+    store.watchProcessor()
     let screens: [(String, PopoverView)] = [
         ("memory", PopoverView(store: store)), ("models", PopoverView(store: store, zoomed: .model)),
         ("simulators", PopoverView(store: store, zoomed: .simulator)), ("fit", PopoverView(store: store, page: .fit)),
+        ("processor", PopoverView(store: store, page: .processor)), ("queue", PopoverView(store: store, page: .queue)),
     ]
     if let system = store.system {
-        let every = MenuBarOptions([.percent, .available, .largest])
+        let every = MenuBarOptions([.percent, .available, .largest, .processor])
         for (name, options) in [("bar-default", MenuBarOptions.standard), ("bar-everything", every)] {
-            let label = MenuBarLabel(system: system, snapshot: store.snapshot, options: options)
+            let label = MenuBarLabel(system: system, snapshot: store.snapshot, options: options, processor: 0.96)
             let renderer = ImageRenderer(content: label.padding(6).background(Color.black).environment(\.colorScheme, .dark))
             renderer.scale = 4
             if let image = renderer.cgImage {

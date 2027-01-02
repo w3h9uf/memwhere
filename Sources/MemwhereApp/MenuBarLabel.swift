@@ -6,9 +6,11 @@ struct MenuBarOptions: OptionSet {
     static let percent = MenuBarOptions(rawValue: 1)
     static let available = MenuBarOptions(rawValue: 2)
     static let largest = MenuBarOptions(rawValue: 4)
+    static let processor = MenuBarOptions(rawValue: 8)
     static let standard: MenuBarOptions = [.percent, .available]
     static let all: [(String, MenuBarOptions)] = [
         ("Show Percentage in Use", .percent), ("Show Memory Left", .available), ("Show Largest User", .largest),
+        ("Show Processor in Use", .processor),
     ]
 
     static var saved: MenuBarOptions {
@@ -22,6 +24,7 @@ struct MenuBarLabel: View {
     var system: SystemMemory
     var snapshot: Snapshot?
     var options: MenuBarOptions
+    var processor: Double?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -43,6 +46,7 @@ struct MenuBarLabel: View {
            let top = Layer.allCases.filter({ $0.kind != nil }).max(by: { snapshot.bytes($0) < snapshot.bytes($1) }) {
             parts.append("\(top.title) \(percent(snapshot.bytes(top), of: system.total))")
         }
+        if options.contains(.processor), let processor { parts.append(String(format: "CPU %.0f%%", processor * 100)) }
         return parts.joined(separator: "  ")
     }
 

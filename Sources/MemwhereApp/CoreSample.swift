@@ -4,7 +4,8 @@ import SwiftUI
 struct Slab: Identifiable {
     var id: String
     var layer: Layer
-    var bytes: UInt64
+    /// Bytes or thousandths of a core: only the proportions matter.
+    var amount: UInt64
     var frame: CGRect = .zero
     var shade: Double = 1
 }
@@ -15,11 +16,11 @@ struct CoreSample: View {
     var highlighted: String?
 
     static func layout(_ slabs: [Slab], height: CGFloat, width: CGFloat) -> [Slab] {
-        let total = max(1, slabs.reduce(0) { $0 + Double($1.bytes) })
+        let total = max(1, slabs.reduce(0) { $0 + Double($1.amount) })
         var y: CGFloat = 0
         return slabs.map { slab in
             var slab = slab
-            let slabHeight = CGFloat(Double(slab.bytes) / total) * height
+            let slabHeight = CGFloat(Double(slab.amount) / total) * height
             slab.frame = CGRect(x: 0, y: y, width: width, height: slabHeight)
             y += slabHeight
             return slab

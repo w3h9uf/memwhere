@@ -67,6 +67,9 @@ public struct CPUTimes {
     var seconds: [Int32: Double]
     var parents: [Int32: Int32] = [:]
     var uptime: TimeInterval
+    /// Threads running or waiting for a core.
+    var threads: [Int32: Int] = [:]
+    var ticks: ProcessorTicks?
 
     /// Share of one core. Idle simulators stay under 2%, ones in use are above 20%.
     static let workingShare = 0.05
@@ -78,7 +81,7 @@ public struct CPUTimes {
     }()
 
     public static func read() -> CPUTimes {
-        var result = CPUTimes(seconds: [:], uptime: ProcessInfo.processInfo.systemUptime)
+        var result = CPUTimes(seconds: [:], uptime: ProcessInfo.processInfo.systemUptime, ticks: .read())
         for pid in ProcessSampler.listPIDs() where pid > 0 {
             var usage = rusage_info_v4()
             let status = withUnsafeMutablePointer(to: &usage) {
@@ -91,6 +94,11 @@ public struct CPUTimes {
             if proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, size) == size {
                 result.parents[pid] = Int32(bitPattern: info.pbsi_ppid)
             }
+            var task = proc_taskinfo()
+            let taskSize = Int32(MemoryLayout<proc_taskinfo>.stride)
+            if proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &task, taskSize) == taskSize, task.pti_numrunning > 0 {
+                result.threads[pid] = Int(task.pti_numrunning)
+            }
         }
         return result
     }
@@ -100,16 +108,20 @@ public struct CPUTimes {
         let elapsed = uptime - earlier.uptime
         guard elapsed > 0 else { return [] }
         var used: [String: Double] = [:]
-        for (pid, total) in seconds {
+        for pid in seconds.keys {
             guard let group = group(of: pid, members: members) else { continue }
-            let before = earlier.seconds[pid] ?? 0
-            // A smaller number means the PID was reused by a new process.
-            used[group, default: 0] += total >= before ? total - before : total
+            used[group, default: 0] += self.used(by: pid, since: earlier)
         }
         return Set(used.filter { $0.value / elapsed >= Self.workingShare }.keys)
     }
 
-    private func group(of pid: Int32, members: [Int32: String]) -> String? {
+    func used(by pid: Int32, since earlier: CPUTimes) -> Double {
+        let total = seconds[pid] ?? 0, before = earlier.seconds[pid] ?? 0
+        // A smaller number means the PID was reused by a new process.
+        return total >= before ? total - before : total
+    }
+
+    func group(of pid: Int32, members: [Int32: String]) -> String? {
         var current = pid
         for _ in 0..<64 {
             if let group = members[current] { return group }
